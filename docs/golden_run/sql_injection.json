@@ -1,0 +1,421 @@
+{
+  "run_id": "e51ba93831ee4d9d948b86641ca4c193",
+  "input": {
+    "source_type": "preset",
+    "code": "\"\"\"Preset sample: SQL injection via string-formatted query.\"\"\"\n\nfrom __future__ import annotations\n\nimport sqlite3\nfrom dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass UserRecord:\n    \"\"\"Minimal user account projection returned from lookup queries.\"\"\"\n\n    user_id: int\n    username: str\n    email: str\n    role: str\n\n\ndef init_sample_db(conn: sqlite3.Connection) -> None:\n    \"\"\"Create and seed an in-memory users table for testing.\"\"\"\n\n    conn.execute(\n        \"CREATE TABLE IF NOT EXISTS users (\"\n        \"id INTEGER PRIMARY KEY, username TEXT, email TEXT, role TEXT)\"\n    )\n    conn.executemany(\n        \"INSERT INTO users (username, email, role) VALUES (?, ?, ?)\",\n        [\n            (\"alice\", \"alice@example.com\", \"member\"),\n            (\"bob\", \"bob@example.com\", \"admin\"),\n        ],\n    )\n    conn.commit()\n\n\ndef find_users_by_username(\n    conn: sqlite3.Connection,\n    username: str,\n) -> list[UserRecord]:\n    \"\"\"Look up user records matching ``username``.\n\n    WARNING: Vulnerable to SQL injection because ``username`` is formatted\n    directly into the SQL string without parameterization.\n    \"\"\"\n\n    query = (\n        f\"SELECT id, username, email, role FROM users \"\n        f\"WHERE username = '{username}'\"\n    )\n    rows = conn.execute(query).fetchall()\n    return [UserRecord(*row) for row in rows]\n",
+    "filename": "sql_injection.py",
+    "preset_name": "sql_injection"
+  },
+  "findings": [
+    {
+      "finding_id": "179118ea178d451a99fc7c7a5e9cbccf",
+      "rule_id": "SQL-001",
+      "vuln_class": "sql_injection",
+      "severity": "critical",
+      "cwe": "CWE-89",
+      "line": 50,
+      "snippet": "rows = conn.execute(query).fetchall()",
+      "message": "SQL injection risk: .execute() receives a query constructed via ast.JoinedStr (f-string).",
+      "evidence": "ast.Call(.execute, source=ast.JoinedStr (f-string))"
+    }
+  ],
+  "exploit_attempts": [
+    {
+      "attempt_id": "daac4817dbc54b25bc7f2bd0190e2331",
+      "finding_id": "179118ea178d451a99fc7c7a5e9cbccf",
+      "vuln_class": "sql_injection",
+      "target_function": "find_users_by_username",
+      "payload": "' OR '1'='1",
+      "success_indicator": "admin",
+      "rationale": "Breaks out of the quoted SQL literal to return privileged user rows.",
+      "source": "template"
+    }
+  ],
+  "patch": {
+    "patch_id": "3c9fa73f669e4dd9a63d659dd8450549",
+    "finding_id": "179118ea178d451a99fc7c7a5e9cbccf",
+    "diff": "--- a/sql_injection.py\n+++ b/sql_injection.py\n@@ -45,7 +45,13 @@\n \n     query = (\n-        f\"SELECT id, username, email, role FROM users \"\n-        f\"WHERE username = '{username}'\"\n+\n+\n+        \"SELECT id, username, email, role FROM users \"\n+\n+\n+        \"WHERE username = ?\"\n+\n+\n     )\n-    rows = conn.execute(query).fetchall()\n+    rows = conn.execute(query, (username,)).fetchall()\n     return [UserRecord(*row) for row in rows]\n",
+    "source": "template",
+    "rationale": "Converted string-formatted SQL query into a parameterized query."
+  },
+  "patch_applied": true,
+  "after_scan": [],
+  "before_result": {
+    "exploited": true,
+    "outcome": "exploited",
+    "observed_indicator": "admin",
+    "stdout": "{\"exploited\": true, \"outcome\": \"exploited\", \"observed_indicator\": \"admin\", \"output\": \"[UserRecord(user_id=1, username='alice', email='alice@example.com', role='member'), UserRecord(user_id=2, username='bob', email='bob@example.com', role='admin')]\", \"error\": null}",
+    "stderr": "",
+    "exit_code": 0,
+    "duration_ms": 781.333,
+    "timed_out": false,
+    "docker_command": [
+      "docker",
+      "run",
+      "--pull",
+      "never",
+      "--name",
+      "sentinelops-2256c94689ec",
+      "--network",
+      "none",
+      "--read-only",
+      "--tmpfs",
+      "/tmp:rw,size=64m",
+      "--tmpfs",
+      "/sandbox/markers:rw,size=16m,uid=10001,gid=10001",
+      "--memory",
+      "256m",
+      "--cpus",
+      "0.5",
+      "--pids-limit",
+      "64",
+      "--user",
+      "10001",
+      "--cap-drop",
+      "ALL",
+      "--security-opt",
+      "no-new-privileges",
+      "-v",
+      "C:\\Users\\Lenovo\\AppData\\Local\\Temp\\sentinelops_sandbox_06_33j2g:/sandbox/target:ro",
+      "sentinelops-sandbox:latest",
+      "python3",
+      "/sandbox/harness.py",
+      "/sandbox/target/request.json"
+    ]
+  },
+  "after_result": {
+    "exploited": false,
+    "outcome": "not_exploited",
+    "observed_indicator": null,
+    "stdout": "{\"exploited\": false, \"outcome\": \"not_exploited\", \"observed_indicator\": null, \"output\": \"[]\", \"error\": null}",
+    "stderr": "",
+    "exit_code": 0,
+    "duration_ms": 866.851,
+    "timed_out": false,
+    "docker_command": [
+      "docker",
+      "run",
+      "--pull",
+      "never",
+      "--name",
+      "sentinelops-f56f9ca861fc",
+      "--network",
+      "none",
+      "--read-only",
+      "--tmpfs",
+      "/tmp:rw,size=64m",
+      "--tmpfs",
+      "/sandbox/markers:rw,size=16m,uid=10001,gid=10001",
+      "--memory",
+      "256m",
+      "--cpus",
+      "0.5",
+      "--pids-limit",
+      "64",
+      "--user",
+      "10001",
+      "--cap-drop",
+      "ALL",
+      "--security-opt",
+      "no-new-privileges",
+      "-v",
+      "C:\\Users\\Lenovo\\AppData\\Local\\Temp\\sentinelops_sandbox_nfn6r35z:/sandbox/target:ro",
+      "sentinelops-sandbox:latest",
+      "python3",
+      "/sandbox/harness.py",
+      "/sandbox/target/request.json"
+    ]
+  },
+  "score_before": 40.0,
+  "score_after": 100.0,
+  "score_breakdown": {
+    "before_deductions": [
+      {
+        "finding_id": "179118ea178d451a99fc7c7a5e9cbccf",
+        "rule_id": "SQL-001",
+        "points": 40,
+        "reason": "critical severity finding (CWE-89)",
+        "evidence": "rows = conn.execute(query).fetchall()"
+      },
+      {
+        "finding_id": "179118ea178d451a99fc7c7a5e9cbccf",
+        "rule_id": "SQL-001",
+        "points": 20,
+        "reason": "exploit succeeded in sandbox",
+        "evidence": "admin"
+      }
+    ],
+    "after_deductions": []
+  },
+  "verdict": "GO",
+  "verdict_reason": "GO rule fired: no exploit succeeded after patching, re-scan is clean, and score_after (100.0) >= 85.",
+  "judge_explanation": "Verdict: GO. GO rule fired: no exploit succeeded after patching, re-scan is clean, and score_after (100.0) >= 85. Patch applied (source=template). Before patching: 1 finding(s), exploit_succeeded=True, score_before=40.0. After patching: 0 finding(s), exploit_succeeded=False, score_after=100.0.",
+  "trace": [
+    {
+      "id": "c05c39ca0b774c0f85b6e39535aff712",
+      "agent": "scanner",
+      "step": "static_scan",
+      "started_at": "2026-12-30T09:19:12.060561Z",
+      "ended_at": "2026-12-30T09:19:12.063866Z",
+      "duration_ms": 3.308,
+      "tool_calls": [
+        {
+          "name": "ast_rule_scan",
+          "arguments": {
+            "filename": "sql_injection.py",
+            "rules": [
+              "CMD-001",
+              "CMD-002",
+              "SQL-001",
+              "PATH-001",
+              "EXEC-001",
+              "SECRET-001"
+            ]
+          },
+          "output_summary": "1 finding(s)",
+          "error": null
+        }
+      ],
+      "status": "ok",
+      "error": null
+    },
+    {
+      "id": "d6e8fe91d6e64b82a0793b75ce0e12a5",
+      "agent": "red_team",
+      "step": "generate_exploit",
+      "started_at": "2026-12-30T09:19:12.064454Z",
+      "ended_at": "2026-12-30T09:19:12.064529Z",
+      "duration_ms": 0.072,
+      "tool_calls": [
+        {
+          "name": "template_fallback",
+          "arguments": {
+            "vuln_class": "sql_injection"
+          },
+          "output_summary": "source=template target=find_users_by_username",
+          "error": null
+        }
+      ],
+      "status": "fallback",
+      "error": "LLM_PROVIDER is none; using deterministic template."
+    },
+    {
+      "id": "fffdd76e19434785baaa35a7af8fd7b3",
+      "agent": "sandbox",
+      "step": "execute_exploit",
+      "started_at": "2026-12-30T09:19:12.064560Z",
+      "ended_at": "2026-12-30T09:19:12.847048Z",
+      "duration_ms": 782.492,
+      "tool_calls": [
+        {
+          "name": "docker_sandbox_run",
+          "arguments": {
+            "attempt_id": "daac4817dbc54b25bc7f2bd0190e2331",
+            "finding_id": "179118ea178d451a99fc7c7a5e9cbccf",
+            "target_function": "find_users_by_username",
+            "command": [
+              "docker",
+              "run",
+              "--pull",
+              "never",
+              "--name",
+              "sentinelops-2256c94689ec",
+              "--network",
+              "none",
+              "--read-only",
+              "--tmpfs",
+              "/tmp:rw,size=64m",
+              "--tmpfs",
+              "/sandbox/markers:rw,size=16m,uid=10001,gid=10001",
+              "--memory",
+              "256m",
+              "--cpus",
+              "0.5",
+              "--pids-limit",
+              "64",
+              "--user",
+              "10001",
+              "--cap-drop",
+              "ALL",
+              "--security-opt",
+              "no-new-privileges",
+              "-v",
+              "C:\\Users\\Lenovo\\AppData\\Local\\Temp\\sentinelops_sandbox_06_33j2g:/sandbox/target:ro",
+              "sentinelops-sandbox:latest",
+              "python3",
+              "/sandbox/harness.py",
+              "/sandbox/target/request.json"
+            ]
+          },
+          "output_summary": "outcome=exploited exploited=True exit_code=0 timed_out=False",
+          "error": null
+        }
+      ],
+      "status": "ok",
+      "error": null
+    },
+    {
+      "id": "2be599fe6ffc49c3acc0fa229b6eeae5",
+      "agent": "blue_team",
+      "step": "generate_patch",
+      "started_at": "2026-12-30T09:19:12.847123Z",
+      "ended_at": "2026-12-30T09:19:12.848407Z",
+      "duration_ms": 1.286,
+      "tool_calls": [
+        {
+          "name": "template_fallback",
+          "arguments": {
+            "vuln_class": "sql_injection"
+          },
+          "output_summary": "source=template",
+          "error": null
+        },
+        {
+          "name": "apply_unified_diff",
+          "arguments": {
+            "patch_id": "3c9fa73f669e4dd9a63d659dd8450549",
+            "target_function": "find_users_by_username",
+            "changed_lines": [
+              47,
+              48,
+              50
+            ]
+          },
+          "output_summary": "applied",
+          "error": null
+        }
+      ],
+      "status": "fallback",
+      "error": "LLM_PROVIDER is none; using deterministic template."
+    },
+    {
+      "id": "b77c8320ad2e4feea379f43aba30ba7e",
+      "agent": "scanner",
+      "step": "re_scan",
+      "started_at": "2026-12-30T09:19:12.848458Z",
+      "ended_at": "2026-12-30T09:19:12.850487Z",
+      "duration_ms": 2.03,
+      "tool_calls": [
+        {
+          "name": "ast_rule_re_scan",
+          "arguments": {
+            "filename": "sql_injection.py"
+          },
+          "output_summary": "0 finding(s) remaining",
+          "error": null
+        }
+      ],
+      "status": "ok",
+      "error": null
+    },
+    {
+      "id": "3a2d77f45e6248b2aa696b74e43f7200",
+      "agent": "sandbox",
+      "step": "re_execute_exploit",
+      "started_at": "2026-12-30T09:19:12.850528Z",
+      "ended_at": "2026-12-30T09:19:13.718661Z",
+      "duration_ms": 868.138,
+      "tool_calls": [
+        {
+          "name": "docker_sandbox_re_run",
+          "arguments": {
+            "attempt_id": "daac4817dbc54b25bc7f2bd0190e2331",
+            "finding_id": "179118ea178d451a99fc7c7a5e9cbccf",
+            "command": [
+              "docker",
+              "run",
+              "--pull",
+              "never",
+              "--name",
+              "sentinelops-f56f9ca861fc",
+              "--network",
+              "none",
+              "--read-only",
+              "--tmpfs",
+              "/tmp:rw,size=64m",
+              "--tmpfs",
+              "/sandbox/markers:rw,size=16m,uid=10001,gid=10001",
+              "--memory",
+              "256m",
+              "--cpus",
+              "0.5",
+              "--pids-limit",
+              "64",
+              "--user",
+              "10001",
+              "--cap-drop",
+              "ALL",
+              "--security-opt",
+              "no-new-privileges",
+              "-v",
+              "C:\\Users\\Lenovo\\AppData\\Local\\Temp\\sentinelops_sandbox_nfn6r35z:/sandbox/target:ro",
+              "sentinelops-sandbox:latest",
+              "python3",
+              "/sandbox/harness.py",
+              "/sandbox/target/request.json"
+            ]
+          },
+          "output_summary": "outcome=not_exploited exploited=False exit_code=0 timed_out=False",
+          "error": null
+        }
+      ],
+      "status": "ok",
+      "error": null
+    },
+    {
+      "id": "aa51c93302e94c09ad42c5a5eb82cf8d",
+      "agent": "scoring",
+      "step": "compute_scores",
+      "started_at": "2026-12-30T09:19:13.718738Z",
+      "ended_at": "2026-12-30T09:19:13.718796Z",
+      "duration_ms": 0.058,
+      "tool_calls": [
+        {
+          "name": "deterministic_scoring",
+          "arguments": {},
+          "output_summary": "score_before=40.0 score_after=100.0",
+          "error": null
+        }
+      ],
+      "status": "ok",
+      "error": null
+    },
+    {
+      "id": "b5d12356ad6d4abf84731ac1c2b6f8fb",
+      "agent": "verdict",
+      "step": "compute_verdict",
+      "started_at": "2026-12-30T09:19:13.718817Z",
+      "ended_at": "2026-12-30T09:19:13.718837Z",
+      "duration_ms": 0.019,
+      "tool_calls": [
+        {
+          "name": "deterministic_verdict",
+          "arguments": {},
+          "output_summary": "verdict=GO",
+          "error": null
+        }
+      ],
+      "status": "ok",
+      "error": null
+    },
+    {
+      "id": "a301ec9a05df4d4e83b5d056670857fc",
+      "agent": "judge",
+      "step": "explain_verdict",
+      "started_at": "2026-12-30T09:19:13.718863Z",
+      "ended_at": "2026-12-30T09:19:13.718917Z",
+      "duration_ms": 0.054,
+      "tool_calls": [
+        {
+          "name": "template_fallback",
+          "arguments": {},
+          "output_summary": "source=template",
+          "error": null
+        }
+      ],
+      "status": "fallback",
+      "error": "LLM_PROVIDER is none; using deterministic template."
+    }
+  ],
+  "errors": []
+}

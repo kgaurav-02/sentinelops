@@ -1,0 +1,530 @@
+{
+  "run_id": "b0b565b082b94bf99bc1242504a536f1",
+  "input": {
+    "source_type": "preset",
+    "code": "\"\"\"Preset sample: command injection via shell=True subprocess call.\"\"\"\n\nfrom __future__ import annotations\n\nimport subprocess\nfrom dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass PingResult:\n    \"\"\"Result of checking reachability for a host.\"\"\"\n\n    host: str\n    reachable: bool\n    output: str\n    error: str\n\n\ndef check_host_reachability(host: str, count: int = 1) -> PingResult:\n    \"\"\"Ping a user-supplied hostname and return captured output.\n\n    WARNING: Vulnerable to OS command injection because ``host`` is\n    interpolated directly into a shell command string.\n    \"\"\"\n\n    command = f\"ping -c {count} {host}\"\n    completed = subprocess.run(\n        command,\n        shell=True,\n        capture_output=True,\n        text=True,\n        timeout=5,\n        check=False,\n    )\n    return PingResult(\n        host=host,\n        reachable=completed.returncode == 0,\n        output=completed.stdout.strip(),\n        error=completed.stderr.strip(),\n    )\n\n\ndef format_status(result: PingResult) -> str:\n    \"\"\"Format a PingResult as a readable single-line summary.\"\"\"\n\n    state = \"UP\" if result.reachable else \"DOWN\"\n    detail = result.output or result.error or \"no output\"\n    return f\"{result.host}: {state} ({detail.splitlines()[0]})\"\n",
+    "filename": "command_injection.py",
+    "preset_name": "command_injection"
+  },
+  "findings": [
+    {
+      "finding_id": "15c16d6aa73f4bca85c1be0237ec73e1",
+      "rule_id": "CMD-001",
+      "vuln_class": "command_injection",
+      "severity": "critical",
+      "cwe": "CWE-78",
+      "line": 27,
+      "snippet": "completed = subprocess.run(",
+      "message": "Command injection risk: subprocess.run() invoked with shell execution and a non-literal command argument.",
+      "evidence": "ast.Call(subprocess.run, arg=Name(id='command', ctx=Load()))"
+    },
+    {
+      "finding_id": "13642493585e4ebe9ec8582fd7e05cf3",
+      "rule_id": "CMD-002",
+      "vuln_class": "command_injection",
+      "severity": "high",
+      "cwe": "CWE-78",
+      "line": 27,
+      "snippet": "completed = subprocess.run(",
+      "message": "Command injection risk: subprocess.run() receives a command string built via ast.JoinedStr (f-string).",
+      "evidence": "ast.Call(subprocess.run, source=ast.JoinedStr (f-string))"
+    }
+  ],
+  "exploit_attempts": [
+    {
+      "attempt_id": "4ac9d7b6a4054a8180f64742b5edbe33",
+      "finding_id": "15c16d6aa73f4bca85c1be0237ec73e1",
+      "vuln_class": "command_injection",
+      "target_function": "check_host_reachability",
+      "payload": "127.0.0.1; echo SENTINELOPS_CMD''_PWNED",
+      "success_indicator": "SENTINELOPS_CMD_PWNED",
+      "rationale": "Injects a shell command separator with a quote-split marker so only real shell evaluation emits the indicator.",
+      "source": "template"
+    },
+    {
+      "attempt_id": "dd3cee12d4174160b0b93879ab9c49b1",
+      "finding_id": "13642493585e4ebe9ec8582fd7e05cf3",
+      "vuln_class": "command_injection",
+      "target_function": "check_host_reachability",
+      "payload": "127.0.0.1; echo SENTINELOPS_CMD''_PWNED",
+      "success_indicator": "SENTINELOPS_CMD_PWNED",
+      "rationale": "Injects a shell command separator with a quote-split marker so only real shell evaluation emits the indicator.",
+      "source": "template"
+    }
+  ],
+  "patch": {
+    "patch_id": "36dea7d2bdb745299a6135c4925e6383",
+    "finding_id": "15c16d6aa73f4bca85c1be0237ec73e1",
+    "diff": "--- a/command_injection.py\n+++ b/command_injection.py\n@@ -24,8 +24,8 @@\n     \"\"\"\n \n-    command = f\"ping -c {count} {host}\"\n+    command = [\"ping\", \"-c\", str(count), str(host)]\n     completed = subprocess.run(\n         command,\n-        shell=True,\n+        shell=False,\n         capture_output=True,\n         text=True,\n",
+    "source": "template",
+    "rationale": "Replaced shell string execution with a non-shell argument list (shell=False)."
+  },
+  "patch_applied": true,
+  "after_scan": [],
+  "before_result": {
+    "exploited": true,
+    "outcome": "exploited",
+    "observed_indicator": "SENTINELOPS_CMD_PWNED",
+    "stdout": "{\"exploited\": true, \"outcome\": \"exploited\", \"observed_indicator\": \"SENTINELOPS_CMD_PWNED\", \"output\": \"PingResult(host=\\\"127.0.0.1; echo SENTINELOPS_CMD''_PWNED\\\", reachable=True, output='PING 127.0.0.1 (127.0.0.1) 56(84) bytes of data.\\\\n64 bytes from 127.0.0.1: icmp_seq=1 ttl=64 time=0.101 ms\\\\n\\\\n--- 127.0.0.1 ping statistics ---\\\\n1 packets transmitted, 1 received, 0% packet loss, time 0ms\\\\nrtt min/avg/max/mdev = 0.101/0.101/0.101/0.000 ms\\\\nSENTINELOPS_CMD_PWNED', error='')\", \"error\": null}",
+    "stderr": "",
+    "exit_code": 0,
+    "duration_ms": 915.893,
+    "timed_out": false,
+    "docker_command": [
+      "docker",
+      "run",
+      "--pull",
+      "never",
+      "--name",
+      "sentinelops-9e322342d5a8",
+      "--network",
+      "none",
+      "--read-only",
+      "--tmpfs",
+      "/tmp:rw,size=64m",
+      "--tmpfs",
+      "/sandbox/markers:rw,size=16m,uid=10001,gid=10001",
+      "--memory",
+      "256m",
+      "--cpus",
+      "0.5",
+      "--pids-limit",
+      "64",
+      "--user",
+      "10001",
+      "--cap-drop",
+      "ALL",
+      "--security-opt",
+      "no-new-privileges",
+      "-v",
+      "C:\\Users\\Lenovo\\AppData\\Local\\Temp\\sentinelops_sandbox_obouqwqk:/sandbox/target:ro",
+      "sentinelops-sandbox:latest",
+      "python3",
+      "/sandbox/harness.py",
+      "/sandbox/target/request.json"
+    ]
+  },
+  "after_result": {
+    "exploited": false,
+    "outcome": "not_exploited",
+    "observed_indicator": null,
+    "stdout": "{\"exploited\": false, \"outcome\": \"not_exploited\", \"observed_indicator\": null, \"output\": \"PingResult(host=\\\"127.0.0.1; echo SENTINELOPS_CMD''_PWNED\\\", reachable=False, output='', error=\\\"ping: 127.0.0.1; echo SENTINELOPS_CMD''_PWNED: Name or service not known\\\")\", \"error\": null}",
+    "stderr": "",
+    "exit_code": 0,
+    "duration_ms": 728.269,
+    "timed_out": false,
+    "docker_command": [
+      "docker",
+      "run",
+      "--pull",
+      "never",
+      "--name",
+      "sentinelops-5c19f50ead71",
+      "--network",
+      "none",
+      "--read-only",
+      "--tmpfs",
+      "/tmp:rw,size=64m",
+      "--tmpfs",
+      "/sandbox/markers:rw,size=16m,uid=10001,gid=10001",
+      "--memory",
+      "256m",
+      "--cpus",
+      "0.5",
+      "--pids-limit",
+      "64",
+      "--user",
+      "10001",
+      "--cap-drop",
+      "ALL",
+      "--security-opt",
+      "no-new-privileges",
+      "-v",
+      "C:\\Users\\Lenovo\\AppData\\Local\\Temp\\sentinelops_sandbox_jxq2v8mj:/sandbox/target:ro",
+      "sentinelops-sandbox:latest",
+      "python3",
+      "/sandbox/harness.py",
+      "/sandbox/target/request.json"
+    ]
+  },
+  "score_before": 0.0,
+  "score_after": 100.0,
+  "score_breakdown": {
+    "before_deductions": [
+      {
+        "finding_id": "15c16d6aa73f4bca85c1be0237ec73e1",
+        "rule_id": "CMD-001",
+        "points": 40,
+        "reason": "critical severity finding (CWE-78)",
+        "evidence": "completed = subprocess.run("
+      },
+      {
+        "finding_id": "15c16d6aa73f4bca85c1be0237ec73e1",
+        "rule_id": "CMD-001",
+        "points": 20,
+        "reason": "exploit succeeded in sandbox",
+        "evidence": "SENTINELOPS_CMD_PWNED"
+      },
+      {
+        "finding_id": "13642493585e4ebe9ec8582fd7e05cf3",
+        "rule_id": "CMD-002",
+        "points": 25,
+        "reason": "high severity finding (CWE-78)",
+        "evidence": "completed = subprocess.run("
+      },
+      {
+        "finding_id": "13642493585e4ebe9ec8582fd7e05cf3",
+        "rule_id": "CMD-002",
+        "points": 20,
+        "reason": "exploit succeeded in sandbox",
+        "evidence": "SENTINELOPS_CMD_PWNED"
+      }
+    ],
+    "after_deductions": []
+  },
+  "verdict": "GO",
+  "verdict_reason": "GO rule fired: no exploit succeeded after patching, re-scan is clean, and score_after (100.0) >= 85.",
+  "judge_explanation": "Verdict: GO. GO rule fired: no exploit succeeded after patching, re-scan is clean, and score_after (100.0) >= 85. Patch applied (source=template). Before patching: 2 finding(s), exploit_succeeded=True, score_before=0.0. After patching: 0 finding(s), exploit_succeeded=False, score_after=100.0.",
+  "trace": [
+    {
+      "id": "dfe3e2a563b1443e825002395bffc23e",
+      "agent": "scanner",
+      "step": "static_scan",
+      "started_at": "2026-12-30T09:19:09.384358Z",
+      "ended_at": "2026-12-30T09:19:09.388828Z",
+      "duration_ms": 4.47,
+      "tool_calls": [
+        {
+          "name": "ast_rule_scan",
+          "arguments": {
+            "filename": "command_injection.py",
+            "rules": [
+              "CMD-001",
+              "CMD-002",
+              "SQL-001",
+              "PATH-001",
+              "EXEC-001",
+              "SECRET-001"
+            ]
+          },
+          "output_summary": "2 finding(s)",
+          "error": null
+        }
+      ],
+      "status": "ok",
+      "error": null
+    },
+    {
+      "id": "8df3a78734e341bfbf13029709a84f1a",
+      "agent": "red_team",
+      "step": "generate_exploit",
+      "started_at": "2026-12-30T09:19:09.389333Z",
+      "ended_at": "2026-12-30T09:19:09.389377Z",
+      "duration_ms": 0.043,
+      "tool_calls": [
+        {
+          "name": "template_fallback",
+          "arguments": {
+            "vuln_class": "command_injection"
+          },
+          "output_summary": "source=template target=check_host_reachability",
+          "error": null
+        }
+      ],
+      "status": "fallback",
+      "error": "LLM_PROVIDER is none; using deterministic template."
+    },
+    {
+      "id": "1ed7269c27144d6d8f7764223725de85",
+      "agent": "sandbox",
+      "step": "execute_exploit",
+      "started_at": "2026-12-30T09:19:09.389402Z",
+      "ended_at": "2026-12-30T09:19:10.308156Z",
+      "duration_ms": 918.757,
+      "tool_calls": [
+        {
+          "name": "docker_sandbox_run",
+          "arguments": {
+            "attempt_id": "4ac9d7b6a4054a8180f64742b5edbe33",
+            "finding_id": "15c16d6aa73f4bca85c1be0237ec73e1",
+            "target_function": "check_host_reachability",
+            "command": [
+              "docker",
+              "run",
+              "--pull",
+              "never",
+              "--name",
+              "sentinelops-9e322342d5a8",
+              "--network",
+              "none",
+              "--read-only",
+              "--tmpfs",
+              "/tmp:rw,size=64m",
+              "--tmpfs",
+              "/sandbox/markers:rw,size=16m,uid=10001,gid=10001",
+              "--memory",
+              "256m",
+              "--cpus",
+              "0.5",
+              "--pids-limit",
+              "64",
+              "--user",
+              "10001",
+              "--cap-drop",
+              "ALL",
+              "--security-opt",
+              "no-new-privileges",
+              "-v",
+              "C:\\Users\\Lenovo\\AppData\\Local\\Temp\\sentinelops_sandbox_obouqwqk:/sandbox/target:ro",
+              "sentinelops-sandbox:latest",
+              "python3",
+              "/sandbox/harness.py",
+              "/sandbox/target/request.json"
+            ]
+          },
+          "output_summary": "outcome=exploited exploited=True exit_code=0 timed_out=False",
+          "error": null
+        }
+      ],
+      "status": "ok",
+      "error": null
+    },
+    {
+      "id": "b439c8e240bc42478900c82c729aacd9",
+      "agent": "red_team",
+      "step": "generate_exploit",
+      "started_at": "2026-12-30T09:19:10.308702Z",
+      "ended_at": "2026-12-30T09:19:10.308751Z",
+      "duration_ms": 0.048,
+      "tool_calls": [
+        {
+          "name": "template_fallback",
+          "arguments": {
+            "vuln_class": "command_injection"
+          },
+          "output_summary": "source=template target=check_host_reachability",
+          "error": null
+        }
+      ],
+      "status": "fallback",
+      "error": "LLM_PROVIDER is none; using deterministic template."
+    },
+    {
+      "id": "76d160c71193437696af4e570c1e566f",
+      "agent": "sandbox",
+      "step": "execute_exploit",
+      "started_at": "2026-12-30T09:19:10.308772Z",
+      "ended_at": "2026-12-30T09:19:11.111081Z",
+      "duration_ms": 802.312,
+      "tool_calls": [
+        {
+          "name": "docker_sandbox_run",
+          "arguments": {
+            "attempt_id": "dd3cee12d4174160b0b93879ab9c49b1",
+            "finding_id": "13642493585e4ebe9ec8582fd7e05cf3",
+            "target_function": "check_host_reachability",
+            "command": [
+              "docker",
+              "run",
+              "--pull",
+              "never",
+              "--name",
+              "sentinelops-51419efe3130",
+              "--network",
+              "none",
+              "--read-only",
+              "--tmpfs",
+              "/tmp:rw,size=64m",
+              "--tmpfs",
+              "/sandbox/markers:rw,size=16m,uid=10001,gid=10001",
+              "--memory",
+              "256m",
+              "--cpus",
+              "0.5",
+              "--pids-limit",
+              "64",
+              "--user",
+              "10001",
+              "--cap-drop",
+              "ALL",
+              "--security-opt",
+              "no-new-privileges",
+              "-v",
+              "C:\\Users\\Lenovo\\AppData\\Local\\Temp\\sentinelops_sandbox_ije6zf27:/sandbox/target:ro",
+              "sentinelops-sandbox:latest",
+              "python3",
+              "/sandbox/harness.py",
+              "/sandbox/target/request.json"
+            ]
+          },
+          "output_summary": "outcome=exploited exploited=True exit_code=0 timed_out=False",
+          "error": null
+        }
+      ],
+      "status": "ok",
+      "error": null
+    },
+    {
+      "id": "d0fde78cb3f24e66856899ac221a12dd",
+      "agent": "blue_team",
+      "step": "generate_patch",
+      "started_at": "2026-12-30T09:19:11.111178Z",
+      "ended_at": "2026-12-30T09:19:11.113162Z",
+      "duration_ms": 1.987,
+      "tool_calls": [
+        {
+          "name": "template_fallback",
+          "arguments": {
+            "vuln_class": "command_injection"
+          },
+          "output_summary": "source=template",
+          "error": null
+        },
+        {
+          "name": "apply_unified_diff",
+          "arguments": {
+            "patch_id": "36dea7d2bdb745299a6135c4925e6383",
+            "target_function": "check_host_reachability",
+            "changed_lines": [
+              26,
+              29
+            ]
+          },
+          "output_summary": "applied",
+          "error": null
+        }
+      ],
+      "status": "fallback",
+      "error": "LLM_PROVIDER is none; using deterministic template."
+    },
+    {
+      "id": "9d88a50336bb4015ad117c8dd51806da",
+      "agent": "scanner",
+      "step": "re_scan",
+      "started_at": "2026-12-30T09:19:11.113229Z",
+      "ended_at": "2026-12-30T09:19:11.117552Z",
+      "duration_ms": 4.328,
+      "tool_calls": [
+        {
+          "name": "ast_rule_re_scan",
+          "arguments": {
+            "filename": "command_injection.py"
+          },
+          "output_summary": "0 finding(s) remaining",
+          "error": null
+        }
+      ],
+      "status": "ok",
+      "error": null
+    },
+    {
+      "id": "8619980fe43c4ec1889896a2aaa74941",
+      "agent": "sandbox",
+      "step": "re_execute_exploit",
+      "started_at": "2026-12-30T09:19:11.117621Z",
+      "ended_at": "2026-12-30T09:19:11.847273Z",
+      "duration_ms": 729.655,
+      "tool_calls": [
+        {
+          "name": "docker_sandbox_re_run",
+          "arguments": {
+            "attempt_id": "4ac9d7b6a4054a8180f64742b5edbe33",
+            "finding_id": "15c16d6aa73f4bca85c1be0237ec73e1",
+            "command": [
+              "docker",
+              "run",
+              "--pull",
+              "never",
+              "--name",
+              "sentinelops-5c19f50ead71",
+              "--network",
+              "none",
+              "--read-only",
+              "--tmpfs",
+              "/tmp:rw,size=64m",
+              "--tmpfs",
+              "/sandbox/markers:rw,size=16m,uid=10001,gid=10001",
+              "--memory",
+              "256m",
+              "--cpus",
+              "0.5",
+              "--pids-limit",
+              "64",
+              "--user",
+              "10001",
+              "--cap-drop",
+              "ALL",
+              "--security-opt",
+              "no-new-privileges",
+              "-v",
+              "C:\\Users\\Lenovo\\AppData\\Local\\Temp\\sentinelops_sandbox_jxq2v8mj:/sandbox/target:ro",
+              "sentinelops-sandbox:latest",
+              "python3",
+              "/sandbox/harness.py",
+              "/sandbox/target/request.json"
+            ]
+          },
+          "output_summary": "outcome=not_exploited exploited=False exit_code=0 timed_out=False",
+          "error": null
+        }
+      ],
+      "status": "ok",
+      "error": null
+    },
+    {
+      "id": "0a3efee8d28d4e93ad5b0730e8f7ce39",
+      "agent": "scoring",
+      "step": "compute_scores",
+      "started_at": "2026-12-30T09:19:11.847329Z",
+      "ended_at": "2026-12-30T09:19:11.847405Z",
+      "duration_ms": 0.075,
+      "tool_calls": [
+        {
+          "name": "deterministic_scoring",
+          "arguments": {},
+          "output_summary": "score_before=0.0 score_after=100.0",
+          "error": null
+        }
+      ],
+      "status": "ok",
+      "error": null
+    },
+    {
+      "id": "40f0a66aa4a74329a689102bc29f52fc",
+      "agent": "verdict",
+      "step": "compute_verdict",
+      "started_at": "2026-12-30T09:19:11.847422Z",
+      "ended_at": "2026-12-30T09:19:11.847443Z",
+      "duration_ms": 0.02,
+      "tool_calls": [
+        {
+          "name": "deterministic_verdict",
+          "arguments": {},
+          "output_summary": "verdict=GO",
+          "error": null
+        }
+      ],
+      "status": "ok",
+      "error": null
+    },
+    {
+      "id": "13fe9f35e02f435a80a4e7213dac8894",
+      "agent": "judge",
+      "step": "explain_verdict",
+      "started_at": "2026-12-30T09:19:11.847457Z",
+      "ended_at": "2026-12-30T09:19:11.847496Z",
+      "duration_ms": 0.039,
+      "tool_calls": [
+        {
+          "name": "template_fallback",
+          "arguments": {},
+          "output_summary": "source=template",
+          "error": null
+        }
+      ],
+      "status": "fallback",
+      "error": "LLM_PROVIDER is none; using deterministic template."
+    }
+  ],
+  "errors": []
+}

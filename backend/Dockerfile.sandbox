@@ -1,0 +1,21 @@
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    HOME=/tmp
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends iputils-ping \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 sandbox \
+    && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin sandbox \
+    && mkdir -p /sandbox /sandbox/target /sandbox/markers \
+    && chown -R sandbox:sandbox /sandbox
+
+COPY --chown=sandbox:sandbox app/sandbox/harness.py /sandbox/harness.py
+
+WORKDIR /sandbox
+
+USER sandbox
+
+CMD ["python3"]

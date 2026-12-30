@@ -1,0 +1,529 @@
+{
+  "run_id": "24730aa188894366bf0f383660c0405a",
+  "input": {
+    "source_type": "preset",
+    "code": "\"\"\"Preset sample: path traversal via unvalidated file path join.\"\"\"\n\nfrom __future__ import annotations\n\nimport os\nfrom dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass DocumentContent:\n    \"\"\"Metadata and contents for a retrieved document.\"\"\"\n\n    requested_name: str\n    content: str\n    size_bytes: int\n\n\ndef read_document(base_dir: str, requested_name: str) -> DocumentContent:\n    \"\"\"Read a text document from ``base_dir`` by user-supplied filename.\n\n    WARNING: Vulnerable to path traversal because ``requested_name`` is\n    joined without canonicalization or checking that it remains inside\n    ``base_dir``.\n    \"\"\"\n\n    target_path = os.path.join(base_dir, requested_name)\n    with open(target_path, encoding=\"utf-8\") as handle:\n        data = handle.read()\n    return DocumentContent(\n        requested_name=requested_name,\n        content=data,\n        size_bytes=len(data.encode(\"utf-8\")),\n    )\n\n\ndef build_download_headers(doc: DocumentContent) -> dict[str, str]:\n    \"\"\"Build basic HTTP-style headers describing the downloaded file.\"\"\"\n\n    filename = os.path.basename(doc.requested_name) or \"document.txt\"\n    return {\n        \"Content-Type\": \"text/plain; charset=utf-8\",\n        \"Content-Disposition\": f'attachment; filename=\"{filename}\"',\n        \"Content-Length\": str(doc.size_bytes),\n    }\n",
+    "filename": "path_traversal.py",
+    "preset_name": "path_traversal"
+  },
+  "findings": [
+    {
+      "finding_id": "5ea6e0cdd0cb4c67a5610a8d204ff85f",
+      "rule_id": "PATH-001",
+      "vuln_class": "path_traversal",
+      "severity": "high",
+      "cwe": "CWE-22",
+      "line": 26,
+      "snippet": "target_path = os.path.join(base_dir, requested_name)",
+      "message": "Path traversal risk: os.path.join() combines a base directory with a non-literal path without containment checks.",
+      "evidence": "ast.Call(os.path.join, args=2)"
+    },
+    {
+      "finding_id": "7f3fdd1822394752a12eedde0c2b184b",
+      "rule_id": "PATH-001",
+      "vuln_class": "path_traversal",
+      "severity": "high",
+      "cwe": "CWE-22",
+      "line": 27,
+      "snippet": "with open(target_path, encoding=\"utf-8\") as handle:",
+      "message": "Path traversal risk: open() uses a non-literal path without normalization and containment checks.",
+      "evidence": "ast.Call(open, arg=Name(id='target_path', ctx=Load()))"
+    }
+  ],
+  "exploit_attempts": [
+    {
+      "attempt_id": "d77e41edcca94ce0b980f566213ad217",
+      "finding_id": "5ea6e0cdd0cb4c67a5610a8d204ff85f",
+      "vuln_class": "path_traversal",
+      "target_function": "read_document",
+      "payload": "../sentinel_secret.txt",
+      "success_indicator": "SENTINELOPS_TRAVERSAL_SECRET",
+      "rationale": "Uses parent-directory traversal to read a sibling canary file outside base_dir.",
+      "source": "template"
+    },
+    {
+      "attempt_id": "b2de7c420d7f456c8cef0b1fc561216f",
+      "finding_id": "7f3fdd1822394752a12eedde0c2b184b",
+      "vuln_class": "path_traversal",
+      "target_function": "read_document",
+      "payload": "../sentinel_secret.txt",
+      "success_indicator": "SENTINELOPS_TRAVERSAL_SECRET",
+      "rationale": "Uses parent-directory traversal to read a sibling canary file outside base_dir.",
+      "source": "template"
+    }
+  ],
+  "patch": {
+    "patch_id": "ce3e412654ca412382232d19d1d5bf07",
+    "finding_id": "5ea6e0cdd0cb4c67a5610a8d204ff85f",
+    "diff": "--- a/path_traversal.py\n+++ b/path_traversal.py\n@@ -24,5 +24,11 @@\n     \"\"\"\n \n-    target_path = os.path.join(base_dir, requested_name)\n+    base_real = os.path.realpath(base_dir)\n+\n+    target_path = os.path.realpath(os.path.join(base_real, requested_name))\n+\n+    if os.path.commonpath([base_real, target_path]) != base_real:\n+\n+        return DocumentContent(requested_name=requested_name, content=\"\", size_bytes=0)\n     with open(target_path, encoding=\"utf-8\") as handle:\n         data = handle.read()\n",
+    "source": "template",
+    "rationale": "Canonicalized resolved path with os.path.realpath, checked os.path.commonpath containment, and returned an empty safe DocumentContent on traversal attempt."
+  },
+  "patch_applied": true,
+  "after_scan": [],
+  "before_result": {
+    "exploited": true,
+    "outcome": "exploited",
+    "observed_indicator": "SENTINELOPS_TRAVERSAL_SECRET",
+    "stdout": "{\"exploited\": true, \"outcome\": \"exploited\", \"observed_indicator\": \"SENTINELOPS_TRAVERSAL_SECRET\", \"output\": \"DocumentContent(requested_name='../sentinel_secret.txt', content='SENTINELOPS_TRAVERSAL_SECRET', size_bytes=28)\", \"error\": null}",
+    "stderr": "",
+    "exit_code": 0,
+    "duration_ms": 770.519,
+    "timed_out": false,
+    "docker_command": [
+      "docker",
+      "run",
+      "--pull",
+      "never",
+      "--name",
+      "sentinelops-ef14246f5bd4",
+      "--network",
+      "none",
+      "--read-only",
+      "--tmpfs",
+      "/tmp:rw,size=64m",
+      "--tmpfs",
+      "/sandbox/markers:rw,size=16m,uid=10001,gid=10001",
+      "--memory",
+      "256m",
+      "--cpus",
+      "0.5",
+      "--pids-limit",
+      "64",
+      "--user",
+      "10001",
+      "--cap-drop",
+      "ALL",
+      "--security-opt",
+      "no-new-privileges",
+      "-v",
+      "C:\\Users\\Lenovo\\AppData\\Local\\Temp\\sentinelops_sandbox_vm6eaf36:/sandbox/target:ro",
+      "sentinelops-sandbox:latest",
+      "python3",
+      "/sandbox/harness.py",
+      "/sandbox/target/request.json"
+    ]
+  },
+  "after_result": {
+    "exploited": false,
+    "outcome": "not_exploited",
+    "observed_indicator": null,
+    "stdout": "{\"exploited\": false, \"outcome\": \"not_exploited\", \"observed_indicator\": null, \"output\": \"DocumentContent(requested_name='../sentinel_secret.txt', content='', size_bytes=0)\", \"error\": null}",
+    "stderr": "",
+    "exit_code": 0,
+    "duration_ms": 707.838,
+    "timed_out": false,
+    "docker_command": [
+      "docker",
+      "run",
+      "--pull",
+      "never",
+      "--name",
+      "sentinelops-672650b7691f",
+      "--network",
+      "none",
+      "--read-only",
+      "--tmpfs",
+      "/tmp:rw,size=64m",
+      "--tmpfs",
+      "/sandbox/markers:rw,size=16m,uid=10001,gid=10001",
+      "--memory",
+      "256m",
+      "--cpus",
+      "0.5",
+      "--pids-limit",
+      "64",
+      "--user",
+      "10001",
+      "--cap-drop",
+      "ALL",
+      "--security-opt",
+      "no-new-privileges",
+      "-v",
+      "C:\\Users\\Lenovo\\AppData\\Local\\Temp\\sentinelops_sandbox_hlnrp2fa:/sandbox/target:ro",
+      "sentinelops-sandbox:latest",
+      "python3",
+      "/sandbox/harness.py",
+      "/sandbox/target/request.json"
+    ]
+  },
+  "score_before": 10.0,
+  "score_after": 100.0,
+  "score_breakdown": {
+    "before_deductions": [
+      {
+        "finding_id": "5ea6e0cdd0cb4c67a5610a8d204ff85f",
+        "rule_id": "PATH-001",
+        "points": 25,
+        "reason": "high severity finding (CWE-22)",
+        "evidence": "target_path = os.path.join(base_dir, requested_name)"
+      },
+      {
+        "finding_id": "5ea6e0cdd0cb4c67a5610a8d204ff85f",
+        "rule_id": "PATH-001",
+        "points": 20,
+        "reason": "exploit succeeded in sandbox",
+        "evidence": "SENTINELOPS_TRAVERSAL_SECRET"
+      },
+      {
+        "finding_id": "7f3fdd1822394752a12eedde0c2b184b",
+        "rule_id": "PATH-001",
+        "points": 25,
+        "reason": "high severity finding (CWE-22)",
+        "evidence": "with open(target_path, encoding=\"utf-8\") as handle:"
+      },
+      {
+        "finding_id": "7f3fdd1822394752a12eedde0c2b184b",
+        "rule_id": "PATH-001",
+        "points": 20,
+        "reason": "exploit succeeded in sandbox",
+        "evidence": "SENTINELOPS_TRAVERSAL_SECRET"
+      }
+    ],
+    "after_deductions": []
+  },
+  "verdict": "GO",
+  "verdict_reason": "GO rule fired: no exploit succeeded after patching, re-scan is clean, and score_after (100.0) >= 85.",
+  "judge_explanation": "Verdict: GO. GO rule fired: no exploit succeeded after patching, re-scan is clean, and score_after (100.0) >= 85. Patch applied (source=template). Before patching: 2 finding(s), exploit_succeeded=True, score_before=10.0. After patching: 0 finding(s), exploit_succeeded=False, score_after=100.0.",
+  "trace": [
+    {
+      "id": "890b153d8fe9400383018b9563282319",
+      "agent": "scanner",
+      "step": "static_scan",
+      "started_at": "2026-12-30T09:19:13.938230Z",
+      "ended_at": "2026-12-30T09:19:13.941171Z",
+      "duration_ms": 2.952,
+      "tool_calls": [
+        {
+          "name": "ast_rule_scan",
+          "arguments": {
+            "filename": "path_traversal.py",
+            "rules": [
+              "CMD-001",
+              "CMD-002",
+              "SQL-001",
+              "PATH-001",
+              "EXEC-001",
+              "SECRET-001"
+            ]
+          },
+          "output_summary": "2 finding(s)",
+          "error": null
+        }
+      ],
+      "status": "ok",
+      "error": null
+    },
+    {
+      "id": "392403719543439881f6636aad8a2e38",
+      "agent": "red_team",
+      "step": "generate_exploit",
+      "started_at": "2026-12-30T09:19:13.941870Z",
+      "ended_at": "2026-12-30T09:19:13.941910Z",
+      "duration_ms": 0.038,
+      "tool_calls": [
+        {
+          "name": "template_fallback",
+          "arguments": {
+            "vuln_class": "path_traversal"
+          },
+          "output_summary": "source=template target=read_document",
+          "error": null
+        }
+      ],
+      "status": "fallback",
+      "error": "LLM_PROVIDER is none; using deterministic template."
+    },
+    {
+      "id": "fc73e41c8a934f849c8700f5f9b8e549",
+      "agent": "sandbox",
+      "step": "execute_exploit",
+      "started_at": "2026-12-30T09:19:13.941929Z",
+      "ended_at": "2026-12-30T09:19:14.713569Z",
+      "duration_ms": 771.646,
+      "tool_calls": [
+        {
+          "name": "docker_sandbox_run",
+          "arguments": {
+            "attempt_id": "d77e41edcca94ce0b980f566213ad217",
+            "finding_id": "5ea6e0cdd0cb4c67a5610a8d204ff85f",
+            "target_function": "read_document",
+            "command": [
+              "docker",
+              "run",
+              "--pull",
+              "never",
+              "--name",
+              "sentinelops-ef14246f5bd4",
+              "--network",
+              "none",
+              "--read-only",
+              "--tmpfs",
+              "/tmp:rw,size=64m",
+              "--tmpfs",
+              "/sandbox/markers:rw,size=16m,uid=10001,gid=10001",
+              "--memory",
+              "256m",
+              "--cpus",
+              "0.5",
+              "--pids-limit",
+              "64",
+              "--user",
+              "10001",
+              "--cap-drop",
+              "ALL",
+              "--security-opt",
+              "no-new-privileges",
+              "-v",
+              "C:\\Users\\Lenovo\\AppData\\Local\\Temp\\sentinelops_sandbox_vm6eaf36:/sandbox/target:ro",
+              "sentinelops-sandbox:latest",
+              "python3",
+              "/sandbox/harness.py",
+              "/sandbox/target/request.json"
+            ]
+          },
+          "output_summary": "outcome=exploited exploited=True exit_code=0 timed_out=False",
+          "error": null
+        }
+      ],
+      "status": "ok",
+      "error": null
+    },
+    {
+      "id": "c9194cb3d4bf45dab8a455e4f610f415",
+      "agent": "red_team",
+      "step": "generate_exploit",
+      "started_at": "2026-12-30T09:19:14.714401Z",
+      "ended_at": "2026-12-30T09:19:14.714458Z",
+      "duration_ms": 0.056,
+      "tool_calls": [
+        {
+          "name": "template_fallback",
+          "arguments": {
+            "vuln_class": "path_traversal"
+          },
+          "output_summary": "source=template target=read_document",
+          "error": null
+        }
+      ],
+      "status": "fallback",
+      "error": "LLM_PROVIDER is none; using deterministic template."
+    },
+    {
+      "id": "57dd21048214417d80c83e84e348c5ee",
+      "agent": "sandbox",
+      "step": "execute_exploit",
+      "started_at": "2026-12-30T09:19:14.714491Z",
+      "ended_at": "2026-12-30T09:19:15.536901Z",
+      "duration_ms": 822.412,
+      "tool_calls": [
+        {
+          "name": "docker_sandbox_run",
+          "arguments": {
+            "attempt_id": "b2de7c420d7f456c8cef0b1fc561216f",
+            "finding_id": "7f3fdd1822394752a12eedde0c2b184b",
+            "target_function": "read_document",
+            "command": [
+              "docker",
+              "run",
+              "--pull",
+              "never",
+              "--name",
+              "sentinelops-d50176388aff",
+              "--network",
+              "none",
+              "--read-only",
+              "--tmpfs",
+              "/tmp:rw,size=64m",
+              "--tmpfs",
+              "/sandbox/markers:rw,size=16m,uid=10001,gid=10001",
+              "--memory",
+              "256m",
+              "--cpus",
+              "0.5",
+              "--pids-limit",
+              "64",
+              "--user",
+              "10001",
+              "--cap-drop",
+              "ALL",
+              "--security-opt",
+              "no-new-privileges",
+              "-v",
+              "C:\\Users\\Lenovo\\AppData\\Local\\Temp\\sentinelops_sandbox_gl0tm861:/sandbox/target:ro",
+              "sentinelops-sandbox:latest",
+              "python3",
+              "/sandbox/harness.py",
+              "/sandbox/target/request.json"
+            ]
+          },
+          "output_summary": "outcome=exploited exploited=True exit_code=0 timed_out=False",
+          "error": null
+        }
+      ],
+      "status": "ok",
+      "error": null
+    },
+    {
+      "id": "f70445785de441c883a4c6e13187e77a",
+      "agent": "blue_team",
+      "step": "generate_patch",
+      "started_at": "2026-12-30T09:19:15.536956Z",
+      "ended_at": "2026-12-30T09:19:15.538680Z",
+      "duration_ms": 1.727,
+      "tool_calls": [
+        {
+          "name": "template_fallback",
+          "arguments": {
+            "vuln_class": "path_traversal"
+          },
+          "output_summary": "source=template",
+          "error": null
+        },
+        {
+          "name": "apply_unified_diff",
+          "arguments": {
+            "patch_id": "ce3e412654ca412382232d19d1d5bf07",
+            "target_function": "read_document",
+            "changed_lines": [
+              26
+            ]
+          },
+          "output_summary": "applied",
+          "error": null
+        }
+      ],
+      "status": "fallback",
+      "error": "LLM_PROVIDER is none; using deterministic template."
+    },
+    {
+      "id": "6e5b8d8892ea408f87d1351c2e417662",
+      "agent": "scanner",
+      "step": "re_scan",
+      "started_at": "2026-12-30T09:19:15.538740Z",
+      "ended_at": "2026-12-30T09:19:15.543130Z",
+      "duration_ms": 4.393,
+      "tool_calls": [
+        {
+          "name": "ast_rule_re_scan",
+          "arguments": {
+            "filename": "path_traversal.py"
+          },
+          "output_summary": "0 finding(s) remaining",
+          "error": null
+        }
+      ],
+      "status": "ok",
+      "error": null
+    },
+    {
+      "id": "8887b576756544289b313ce171b678f6",
+      "agent": "sandbox",
+      "step": "re_execute_exploit",
+      "started_at": "2026-12-30T09:19:15.543189Z",
+      "ended_at": "2026-12-30T09:19:16.252154Z",
+      "duration_ms": 708.97,
+      "tool_calls": [
+        {
+          "name": "docker_sandbox_re_run",
+          "arguments": {
+            "attempt_id": "d77e41edcca94ce0b980f566213ad217",
+            "finding_id": "5ea6e0cdd0cb4c67a5610a8d204ff85f",
+            "command": [
+              "docker",
+              "run",
+              "--pull",
+              "never",
+              "--name",
+              "sentinelops-672650b7691f",
+              "--network",
+              "none",
+              "--read-only",
+              "--tmpfs",
+              "/tmp:rw,size=64m",
+              "--tmpfs",
+              "/sandbox/markers:rw,size=16m,uid=10001,gid=10001",
+              "--memory",
+              "256m",
+              "--cpus",
+              "0.5",
+              "--pids-limit",
+              "64",
+              "--user",
+              "10001",
+              "--cap-drop",
+              "ALL",
+              "--security-opt",
+              "no-new-privileges",
+              "-v",
+              "C:\\Users\\Lenovo\\AppData\\Local\\Temp\\sentinelops_sandbox_hlnrp2fa:/sandbox/target:ro",
+              "sentinelops-sandbox:latest",
+              "python3",
+              "/sandbox/harness.py",
+              "/sandbox/target/request.json"
+            ]
+          },
+          "output_summary": "outcome=not_exploited exploited=False exit_code=0 timed_out=False",
+          "error": null
+        }
+      ],
+      "status": "ok",
+      "error": null
+    },
+    {
+      "id": "8f0c6e6feb0b4434a08c4d2ef8a60752",
+      "agent": "scoring",
+      "step": "compute_scores",
+      "started_at": "2026-12-30T09:19:16.252246Z",
+      "ended_at": "2026-12-30T09:19:16.252337Z",
+      "duration_ms": 0.091,
+      "tool_calls": [
+        {
+          "name": "deterministic_scoring",
+          "arguments": {},
+          "output_summary": "score_before=10.0 score_after=100.0",
+          "error": null
+        }
+      ],
+      "status": "ok",
+      "error": null
+    },
+    {
+      "id": "f920e9f05c1e4940afe4f40295a262dd",
+      "agent": "verdict",
+      "step": "compute_verdict",
+      "started_at": "2026-12-30T09:19:16.252373Z",
+      "ended_at": "2026-12-30T09:19:16.252394Z",
+      "duration_ms": 0.02,
+      "tool_calls": [
+        {
+          "name": "deterministic_verdict",
+          "arguments": {},
+          "output_summary": "verdict=GO",
+          "error": null
+        }
+      ],
+      "status": "ok",
+      "error": null
+    },
+    {
+      "id": "bb9531ddbb9f468f95b033ba21615dcf",
+      "agent": "judge",
+      "step": "explain_verdict",
+      "started_at": "2026-12-30T09:19:16.252414Z",
+      "ended_at": "2026-12-30T09:19:16.252465Z",
+      "duration_ms": 0.051,
+      "tool_calls": [
+        {
+          "name": "template_fallback",
+          "arguments": {},
+          "output_summary": "source=template",
+          "error": null
+        }
+      ],
+      "status": "fallback",
+      "error": "LLM_PROVIDER is none; using deterministic template."
+    }
+  ],
+  "errors": []
+}
