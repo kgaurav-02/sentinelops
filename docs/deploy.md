@@ -1,67 +1,71 @@
-# Deployment Guide (Prepare Only)
+# Deployment Guide
 
-SentinelOps splits into two deployment targets:
+You can deploy **both** SentinelOps services on **Railway** from the GitHub repository (`https://github.com/kgaurav-02/sentinelops`), or use **Vercel + Fly.io/Railway**.
 
-1. **Frontend (`frontend/`)** — static React + Vite + TypeScript app (**Vercel**).
-2. **Backend API (`backend/`)** — FastAPI container (**Fly.io** or **Railway**) with a Docker-capable host for the exploit sandbox.
-
-> **Important:** Vercel serverless functions cannot run Docker containers. Do **not** deploy the exploit sandbox to Vercel.
+> **Important Sandbox Note:** Standard Railway containers do **not** provide a Docker daemon socket (`/var/run/docker.sock`). On hosted Railway without a separate Docker-capable VM (`DOCKER_HOST`), set **`SANDBOX_MODE=disabled`** on the backend service. **Offline Replay** in the frontend works completely client-side with zero backend or Docker dependency.
 
 ---
 
-## 1. Frontend on Vercel
+## Option 1: Both Frontend & Backend on Railway (Recommended)
 
-1. Import the GitHub repository into Vercel.
-2. Set **Root Directory** to `frontend`.
-3. Build settings:
-   - **Framework Preset:** Vite
-   - **Build Command:** `npm run build`
-   - **Output Directory:** `dist`
-4. Environment variables:
-   - `VITE_API_BASE_URL` = your deployed backend URL (e.g. `https://sentinelops-api.fly.dev`)
-5. Deploy. Note that **Offline Replay** works immediately even without a backend URL.
+Create **one Railway project** with **two services** connected to `kgaurav-02/sentinelops`:
+
+### Service 1: Backend API (`sentinelops-api`)
+1. **New Service → GitHub Repo → `kgaurav-02/sentinelops`**.
+2. **Settings → Root Directory:** `backend`
+3. **Settings → Dockerfile Path:** `Dockerfile.api` *(respects Railway's `$PORT` automatically)*
+4. **Variables** *(enter secrets only in Railway dashboard — never commit)*:
+   ```dotenv
+   APP_ENV=production
+   SANDBOX_MODE=disabled
+   SANDBOX_TIMEOUT_SECONDS=15
+   LLM_PROVIDER=gemini
+   GEMINI_API_KEY=<your-gemini-key>
+   GEMINI_MODEL=gemini-3.5-flash-lite
+   ENABLE_LIVE_LLM=true
+   CORS_ALLOWED_ORIGINS=https://<your-frontend-railway-domain>.up.railway.app
+   ```
+   *(Use `LLM_PROVIDER=none` if you want deterministic templates only.)*
+5. **Settings → Networking → Generate Domain** and copy the public URL (e.g. `https://sentinelops-api.up.railway.app`).
+
+### Service 2: Frontend (`sentinelops-frontend`)
+1. **New Service → GitHub Repo → `kgaurav-02/sentinelops`**.
+2. **Settings → Root Directory:** `frontend` *(auto-detects `frontend/Dockerfile`)*
+3. **Variables** *(note: `VITE_API_BASE_URL` is read at Docker **build time** by Vite)*:
+   ```dotenv
+   VITE_API_BASE_URL=https://<your-backend-railway-domain>.up.railway.app
+   ```
+4. **Settings → Networking → Generate Domain** and copy the public URL.
+5. Go back to **Service 1 (`sentinelops-api`)** and confirm `CORS_ALLOWED_ORIGINS` matches the exact frontend URL (with `https://`, no trailing slash). Redeploy if you changed it.
 
 ---
 
-## 2. Backend API on Fly.io or Railway
+## Option 2: Frontend on Vercel + Backend on Fly.io or Railway
 
-> **Sandbox Requirement:** Running `SANDBOX_MODE=docker` requires access to a Docker daemon (e.g., a dedicated VM/host running Docker Engine or Docker-in-Docker). Managed PaaS containers without a Docker socket must either attach a remote Docker host or set `SANDBOX_MODE=disabled` (disabling live exploit execution).
+### Frontend on Vercel
+1. Import `kgaurav-02/sentinelops` into Vercel.
+2. Set **Root Directory** to `frontend` (`npm run build`, output `dist`).
+3. Set `VITE_API_BASE_URL` to your backend URL and deploy.
 
-### Option A: Fly.io (API)
+### Backend API on Fly.io
 1. Install `flyctl` and sign in (`fly auth login`).
 2. From `backend/`:
    ```bash
    fly launch --dockerfile Dockerfile.api --no-deploy
-   ```
-3. Set secrets (never commit these):
-   ```bash
    fly secrets set \
-     ANTHROPIC_API_KEY=<your-key> \
-     ANTHROPIC_MODEL=<your-model> \
+     LLM_PROVIDER=gemini \
+     GEMINI_API_KEY=<your-key> \
+     GEMINI_MODEL=gemini-3.5-flash-lite \
      CORS_ALLOWED_ORIGINS=https://<your-vercel-app>.vercel.app \
-     ENABLE_LIVE_LLM=true \
-     SANDBOX_TIMEOUT_SECONDS=15
+     SANDBOX_MODE=disabled
+   fly deploy
    ```
-4. Deploy with `fly deploy`.
-
-### Option B: Railway (API)
-1. Create a new project from the GitHub repo and set **Root Directory** to `backend`.
-2. Railway auto-detects `Dockerfile.api`.
-3. Set the same environment variables as above in the Railway dashboard (`PORT=8000` if required).
-4. Deploy and copy the generated public URL into Vercel's `VITE_API_BASE_URL`.
 
 ---
 
-## 3. Sandbox Image Build
-On your Docker-capable backend host:
+## Live Docker Sandbox Host (Optional)
+To run real exploit containers (`SANDBOX_MODE=docker`), deploy the backend on a Docker-capable VM with Docker Engine installed and build the sandbox image there:
 ```bash
 cd backend
 docker build -f Dockerfile.sandbox -t sentinelops-sandbox:latest .
 ```
-
-## 4. What I Need from You to Deploy
-- GitHub repo URL (if pushing remotely).
-- Vercel account + deployed frontend URL (for `CORS_ALLOWED_ORIGINS`).
-- Fly.io or Railway account + deployed backend URL (for `VITE_API_BASE_URL`).
-- Confirm whether you want a Docker-capable VM for live `SANDBOX_MODE=docker` or `SANDBOX_MODE=disabled` for hosted API.
-- Your `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` entered directly in the cloud dashboard (never in chat/git).
